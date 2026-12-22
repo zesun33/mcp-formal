@@ -35,6 +35,8 @@ ${spec.engineLine}
 [script]
 read -sv ${defineFlags ? defineFlags + " " : ""}${baseNames.join(" ")}
 prep -top ${spec.topModule}
+# Yosys represents assertions as either $assert or $check with FLAVOR=assert.
+select -assert-any t:$assert t:$check r:FLAVOR=assert %i %u
 
 [files]
 ${spec.sources.join("\n")}
@@ -84,24 +86,34 @@ export function parseFailedAssertions(log: string): FailedAssertion[] {
 export function parseSbyVerdict(
   exitCode: number,
   timedOut: boolean,
-  log: string
+  log: string,
+  mode: "bmc" | "prove" = "bmc"
 ): { verdict: FormalVerdict; errors: string[] } {
-  const errors: string[] = [];
-  for (const line of log.split("\n")) {
-    const t = line.trim();
-    if (t.startsWith("ERROR:") && !/engine_0: Engine terminated/.test(t)) {
-      errors.push(t.slice(0, 200));
-    }
-  }
-
+  const lines = log.split(/\r?\n/).map((line) => line.trim());
+  const errors = lines.filter((line) => /(?:^|\s)ERROR:/i.test(line)).map((line) => line.slice(0, 300));
   if (timedOut) return { verdict: "TIMEOUT", errors };
-  if (/DONE \(PASS/.test(log)) return { verdict: "PROVEN", errors: [] };
-  if (/DONE \(FAIL/.test(log) || /Status: failed/i.test(log)) {
-    return { verdict: "FAILED", errors };
+  const error = (message: string) => ({ verdict: "ERROR" as const, errors: [...errors, message] });
+
+  // Each invocation runs one SBY task. Never infer completion from an engine line.
+  const summaries = lines.filter((line) => /^(?:SBY\s+.*)?DONE\s*\(/.test(line));
+  if (summaries.length === 0) {
+    if (exitCode !== 0 || errors.length) return error(`SBY stopped without a verdict (exit ${exitCode}).`);
+    return { verdict: "UNKNOWN", errors: ["SBY produced no DONE verdict line."] };
   }
-  if (/DONE \(UNKNOWN/.test(log)) return { verdict: "UNKNOWN", errors };
-  if (/DONE \(ERROR/.test(log) || errors.length > 0) return { verdict: "ERROR", errors };
-  return { verdict: "UNKNOWN", errors: ["SBY produced no DONE verdict line."] };
+  if (summaries.length !== 1) return error("Expected exactly one SBY task summary.");
+  const done = summaries[0].match(/^(?:SBY\s+.*)?DONE \((PASS|FAIL|ERROR|UNKNOWN|TIMEOUT),\s*rc=(\d+)\)$/);
+  if (!done || Number(done[2]) !== exitCode) return error("Invalid or inconsistent SBY summary and exit code.");
+  const status = done[1];
+  if (status === "TIMEOUT") return { verdict: "TIMEOUT", errors };
+  if (errors.length || status === "ERROR") return error("SBY reported an execution error.");
+  if (status === "UNKNOWN") return { verdict: "UNKNOWN", errors };
+  if (status === "FAIL") {
+    return exitCode === 2 ? { verdict: "FAILED", errors } : error("Inconsistent SBY FAIL exit code.");
+  }
+  if (exitCode !== 0 || /Status:\s*(failed|unknown|error)|Assert failed in|failed assertion/i.test(log)) {
+    return error("SBY PASS conflicts with process or solver diagnostics.");
+  }
+  return { verdict: mode === "prove" ? "PROVEN" : "BOUNDED_PASS", errors };
 }
 
 export function logTail(log: string, maxLines: number = 12): string[] {

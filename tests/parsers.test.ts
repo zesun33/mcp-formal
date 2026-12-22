@@ -26,7 +26,7 @@ test("generateSbyFile uses bare engine lines and task-scoped options", () => {
 });
 
 test("parseSbyVerdict classifies PASS, FAIL, and ERROR logs", () => {
-  assert.equal(parseSbyVerdict(0, false, "x\nSBY [a] DONE (PASS, rc=0)\n").verdict, "PROVEN");
+  assert.equal(parseSbyVerdict(0, false, "x\nSBY [a] DONE (PASS, rc=0)\n").verdict, "BOUNDED_PASS");
   const failed = parseSbyVerdict(2, false, "Status: failed\nSBY [a] DONE (FAIL, rc=2)\n");
   assert.equal(failed.verdict, "FAILED");
   assert.equal(parseSbyVerdict(0, false, "nothing here").verdict, "UNKNOWN");
@@ -42,4 +42,16 @@ SBY [t] summary:   failed assertion cnt.$assert$cnt.sv:14$5 at cnt.sv:14.9-14.36
   assert.equal(out.length, 1);
   assert.match(out[0].name, /assert/);
   assert.equal(out[0].step, 1);
+});
+
+test("only a consistent final prove result is PROVEN", () => {
+  const pass = "SBY [task] DONE (PASS, rc=0)";
+  assert.equal(parseSbyVerdict(0, false, pass, "prove").verdict, "PROVEN");
+  assert.equal(parseSbyVerdict(0, true, pass, "prove").verdict, "TIMEOUT");
+  assert.equal(parseSbyVerdict(1, false, pass).verdict, "ERROR");
+  assert.equal(parseSbyVerdict(0, false, "Status: passed").verdict, "UNKNOWN");
+  for (const conflict of ["SBY [task] DONE (FAIL, rc=2)", "SBY [task] ERROR: solver crashed",
+      "Status: failed", "SBY [task] DONE (PASS, rc=", "Assert failed in top"]) {
+    assert.equal(parseSbyVerdict(0, false, pass + "\n" + conflict).verdict, "ERROR", conflict);
+  }
 });

@@ -1,4 +1,5 @@
 import * as fs from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import { ToolRunner } from "../runner.js";
 import { generateSbyFile, parseFailedAssertions, parseSbyVerdict, logTail } from "../parsers/sby.js";
@@ -20,7 +21,7 @@ const TOP_RE = /^[A-Za-z_][A-Za-z0-9_$]*$/;
 
 /**
  * Runs a SymbiYosys BMC/prove task (smtbmc+z3) over assertions embedded in
- * the RTL and reports PROVEN / FAILED (with counterexample asserts) /
+ * the RTL and reports BOUNDED_PASS / PROVEN / FAILED (with counterexample asserts) /
  * UNKNOWN / ERROR / TIMEOUT. Pair with `rtl_generate_assertion`
  * (mcp-rtl-review) to author the properties first.
  */
@@ -36,6 +37,7 @@ export async function runFormalProve(
   });
 
   if (options.verilogSources.length === 0) return fail(["No Verilog sources specified."]);
+  if (mode !== "bmc" && mode !== "prove") return fail(["mode must be bmc or prove."]);
   if (!TOP_RE.test(options.topModule)) return fail([`Invalid top module name: "${options.topModule}".`]);
   if (!Number.isInteger(depth) || depth < 1 || depth > 100) {
     return fail(["depth must be an integer in [1, 100] (deeper bounds cost solver time)."]);
@@ -45,13 +47,12 @@ export async function runFormalProve(
   }
 
   const base = path.resolve(options.cwd || process.cwd());
-  const workdir = `sby_work_${options.topModule}_${Date.now()}`;
-  const workPath = path.join(base, workdir);
-  const taskFile = `formal_tmp_${Date.now()}.sby`;
+  const stem = `formal_tmp_${randomUUID()}`;
+  const workdir = `${stem}_check`;
+  const taskFile = `${stem}.sby`;
   const taskPath = path.join(base, taskFile);
 
   try {
-    await fs.mkdir(workPath, { recursive: true });
     await fs.writeFile(
       taskPath,
       generateSbyFile({
@@ -72,11 +73,13 @@ export async function runFormalProve(
       timeoutMs: options.timeoutMs ?? 300000,
     });
     const log = `${res.stdout}\n${res.stderr}`;
-    const { verdict, errors } = parseSbyVerdict(res.exitCode, res.timedOut, log);
+    const { verdict, errors } = parseSbyVerdict(res.exitCode, res.timedOut, log, mode);
     if (res.timedOut) errors.push(`Formal task timed out.`);
 
     return {
-      success: verdict === "PROVEN" || verdict === "FAILED",
+      success: verdict === "PROVEN" || verdict === "BOUNDED_PASS" || verdict === "FAILED",
+      exitCode: res.exitCode,
+      timedOut: res.timedOut,
       verdict,
       topModule: options.topModule,
       mode,
@@ -91,11 +94,9 @@ export async function runFormalProve(
   } finally {
     if (!options.keepWorkdir) {
       await fs.rm(taskPath, { force: true });
-      await fs.rm(workPath, { recursive: true, force: true });
-      // SBY names the task directory after the task FILE, not workdir:
-      // <taskfile>_check/ alongside it. Remove that too.
-      const taskDir = path.join(base, path.basename(taskFile, ".sby") + "_check");
-      await fs.rm(taskDir, { recursive: true, force: true });
+      await fs.rm(path.join(base, workdir), { recursive: true, force: true });
+      // SBY also writes a sibling status database with no task suffix.
+      await fs.rm(path.join(base, stem), { recursive: true, force: true });
     }
   }
 }

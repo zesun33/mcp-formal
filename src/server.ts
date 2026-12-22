@@ -26,7 +26,7 @@ export function createServer(runner: ToolRunner = new ToolRunner()): Server {
     {
       name: "formal_prove",
       description:
-        "Proves SystemVerilog assertions embedded in RTL with SymbiYosys (smtbmc+z3), bounded (bmc) or inductive (prove). Returns PROVEN, FAILED with counterexample asserts, UNKNOWN, ERROR, or TIMEOUT. Author properties first with rtl_generate_assertion (mcp-rtl-review); a passing lint does not mean properties hold.",
+        "Proves SystemVerilog assertions embedded in RTL with SymbiYosys (smtbmc+z3), bounded (bmc) or inductive (prove). Returns BOUNDED_PASS for bmc, PROVEN for prove, FAILED with counterexample asserts, UNKNOWN, ERROR, or TIMEOUT. Author properties first with rtl_generate_assertion (mcp-rtl-review); a passing lint does not mean properties hold.",
       inputSchema: {
         type: "object",
         properties: {

@@ -12,7 +12,7 @@ Check assertions and run bounded or inductive RTL proofs through an MCP server.
 
 **What to expect:** Engine availability, then explicit proof, counterexample, unknown, error, or timeout results.
 
-**Current scope:** Published MCP server with explicit proof outcomes. A proof applies to the supplied properties, assumptions, engine, and bounds; unknown or timeout is not success. The npx command waits for an MCP client.
+**Current scope:** Reports bounded success separately from proof mode. A passing bound covers only the stated properties and depth.
 
 **Start here:** [Runtime requirements and configuration](README.md#execution-runtime).
 
@@ -28,7 +28,7 @@ Check assertions and run bounded or inductive RTL proofs through an MCP server.
 [![Protocol: MCP](https://img.shields.io/badge/protocol-MCP_stdio-blueviolet)](https://modelcontextprotocol.io)
 [![Runtime: Rootless Podman](https://img.shields.io/badge/runtime-rootless_podman-brightgreen)](#execution-runtime)
 
-`mcp-formal` lets AI coding agents and IDEs (**Cursor**, **Windsurf**, **GitHub Copilot / OpenAI Codex**, **Claude Code**, **Google Antigravity**, **OpenCode**, **Cline**) prove SystemVerilog assertions with SymbiYosys (`smtbmc+z3`) instead of only simulating them. Author properties first with `rtl_generate_assertion` (`mcp-rtl-review`), then prove them here: verdicts are PROVEN, FAILED (with counterexample asserts), UNKNOWN, ERROR, or TIMEOUT — never a silent pass.
+`mcp-formal` lets AI coding agents and IDEs (**Cursor**, **Windsurf**, **GitHub Copilot / OpenAI Codex**, **Claude Code**, **Google Antigravity**, **OpenCode**, **Cline**) prove SystemVerilog assertions with SymbiYosys (`smtbmc+z3`) instead of only simulating them. Author properties first with `rtl_generate_assertion` (`mcp-rtl-review`), then prove them here: verdicts are BOUNDED_PASS, PROVEN, FAILED (with counterexample asserts), UNKNOWN, ERROR, or TIMEOUT — never a silent pass.
 
 > Engine reality (verified live): the image ships SBY with the `smtbmc z3` engine (z3 5.1.0). The ABC/PDR engine is excluded: it crashes parsing witness output against this Yosys build. Sequential/multi-clock properties may report UNKNOWN or exhaust depth instead of proving; treat those as work for deeper bounds or induction, not as passes.
 
@@ -61,12 +61,14 @@ The examples below illustrate tool requests and result fields. Timings, counts, 
 }
 ```
 
-#### 2. Proving a Holding Assertion (Bounded)
+#### 2. Checking an assertion through a fixed depth
+
+`success` means the solver returned a definitive result, which includes a counterexample. Inspect `verdict` for the property outcome. A `BOUNDED_PASS` covers only the requested BMC depth. Only a completed `prove` task can return `PROVEN`. Elaboration must retain an assertion. Assumptions alone do not qualify. Conflicting diagnostics and missing summaries cannot produce a pass.
 ```json
 // Tool Call: formal_prove {"verilog_sources": ["counter_assert_ok.sv"], "top_module": "cnt_ok", "mode": "bmc", "depth": 6}
 {
   "success": true,
-  "verdict": "PROVEN",
+  "verdict": "BOUNDED_PASS",
   "mode": "bmc",
   "depth": 6,
   "failedAssertions": []
@@ -100,7 +102,7 @@ The examples below illustrate tool requests and result fields. Timings, counts, 
 
 | Tool | Parameters | Engine | Description |
 | :--- | :--- | :--- | :--- |
-| `formal_prove` | `verilog_sources: string[]`, `top_module: string`, `mode?: "bmc" \| "prove"`, `depth?: number [1,100]`, `defines?: string[]`, `keep_workdir?: boolean`, `cwd?: string` | SBY `smtbmc z3` | Proves embedded assertions; honest 5-state verdict with counterexample locations. Pass `defines: ["FORMAL"]` with `` `ifdef FORMAL ``-guarded SVA (iverilog cannot parse assertions). |
+| `formal_prove` | `verilog_sources: string[]`, `top_module: string`, `mode?: "bmc" \| "prove"`, `depth?: number [1,100]`, `defines?: string[]`, `keep_workdir?: boolean`, `cwd?: string` | SBY `smtbmc z3` | Checks assertions and reports the mode, depth and counterexample locations. Pass `defines: ["FORMAL"]` with `` `ifdef FORMAL ``-guarded SVA (iverilog cannot parse assertions). |
 | `formal_lint_sva` | `verilog_sources: string[]`, `top_module: string`, `cwd?: string` | Yosys elaboration | Catches SVA syntax/elaboration errors with file:line diagnostics. Proves nothing. |
 | `formal_toolchain_info` | *none* | Probe | SBY version, SMT solvers, and proof engines. |
 

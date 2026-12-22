@@ -1,4 +1,4 @@
-export type FormalVerdict = "PROVEN" | "FAILED" | "UNKNOWN" | "ERROR" | "TIMEOUT";
+export type FormalVerdict = "BOUNDED_PASS" | "PROVEN" | "FAILED" | "UNKNOWN" | "ERROR" | "TIMEOUT";
 
 export interface FailedAssertion {
   name: string;
@@ -9,6 +9,8 @@ export interface FailedAssertion {
 export interface FormalProveResult {
   success: boolean;
   verdict: FormalVerdict;
+  exitCode?: number;
+  timedOut?: boolean;
   topModule: string;
   mode: string;
   depth: number;
